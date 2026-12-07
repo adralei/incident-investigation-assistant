@@ -59,7 +59,10 @@ def save_claim_evaluation(
         architecture=architecture,
         model=model,
         evaluated_at=datetime.now(timezone.utc),
-        results=results,
+        results=[
+            result.model_dump()
+            for result in results
+        ],
         scorecard=build_claim_scorecard(results),
     )
 
