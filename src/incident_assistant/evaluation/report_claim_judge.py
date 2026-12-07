@@ -85,6 +85,10 @@ def judge_evidence_packets(
 
 
 def main() -> None:
+    from incident_assistant.evaluation.evaluation_store import (
+        save_claim_evaluation,
+    )
+
     print("=== AUTOMATED REPORT CLAIM JUDGE ===")
     print("Model:", MODEL)
 
@@ -143,6 +147,13 @@ def main() -> None:
             "Insufficient evidence:",
             counts["insufficient_evidence"],
         )
+        saved_path = save_claim_evaluation(
+            architecture=architecture,
+            model=MODEL,
+            results=results,
+        )
+        print("\n=== PERSISTENT EVALUATION ===")
+        print("Evaluation saved:", saved_path)
 
     print("\n=== JUDGE EXECUTION METRICS ===")
     print("Input tokens:", total_input_tokens)
