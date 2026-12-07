@@ -71,13 +71,33 @@ def verify_atomic_evidence(
         )
 
     # Kaynak desteği olmayan atomlar kabul edilmez.
-    for result in results:
-        if result.judgment.label != "supported":
-            raise AtomicEvidenceVerificationError(
-                f"Atomic evidence verification failed: "
-                f"{result.claim_id} "
-                f"({result.judgment.label}): "
-                f"{result.judgment.explanation}"
+    
+    # Bütün değerlendirmeleri kontrol et.
+    # İlk başarısız atomda durmak yerine,
+    # tüm başarısızlıkları birlikte raporla.
+    failures = [
+        result
+        for result in results
+        if result.judgment.label != "supported"
+    ]
+
+    if failures:
+        details = []
+
+        for result in failures:
+            details.append(
+                f"\n- Atom: {result.claim_id}"
+                f"\n  Claim: {result.claim}"
+                f"\n  Sources: {result.source_ids}"
+                f"\n  Judgment: {result.judgment.label}"
+                f"\n  Explanation: {result.judgment.explanation}"
             )
 
+        raise AtomicEvidenceVerificationError(
+            "Atomic evidence verification failed for "
+            f"{len(failures)}/{len(results)} claims:\n"
+            + "\n".join(details)
+        )
+
     return results
+

@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 
+from dotenv import parser
 from openai import OpenAI
 
 from incident_assistant.evaluation.extract_saved_claims import (
@@ -48,6 +49,11 @@ def main(argv=None):
         default="single_agent",
         help="Değerlendirilecek agent mimarisi",
     )
+    parser.add_argument(
+        "--verify-evidence",
+        action="store_true",
+        help="Atomik iddiaları gerçek kaynaklarla doğrula",
+    )
 
     args = parser.parse_args(argv)
 
@@ -57,12 +63,42 @@ def main(argv=None):
 
     client = OpenAI()
 
-    parents, atoms, input_tokens, output_tokens = (
-        run_decomposition(
+    verification = None
+
+    if args.verify_evidence:
+        from incident_assistant.evidence.evidence_support import (
+            collect_evidence_records,
+        )
+        from incident_assistant.evaluation.verified_atomic_pipeline import (
+            run_verified_decomposition,
+        )
+
+        # Kaynakları API çağrılarından önce topla.
+        sources = collect_evidence_records()
+
+        verification = run_verified_decomposition(
             client,
             args.architecture,
+            sources,
         )
-    )
+
+        parents = verification["parents"]
+        atoms = verification["atoms"]
+
+        input_tokens = verification[
+            "decomposition_input_tokens"
+        ]
+        output_tokens = verification[
+            "decomposition_output_tokens"
+        ]
+
+    else:
+        parents, atoms, input_tokens, output_tokens = (
+            run_decomposition(
+                client,
+                args.architecture,
+            )
+        )
 
     counts = Counter(
         atom.parent_claim_id
@@ -92,7 +128,37 @@ def main(argv=None):
     print("Total tokens:", input_tokens + output_tokens)
 
     print("\nValidation: STRUCTURAL PASS")
-    print("Semantic verification: NOT YET PERFORMED")
+
+    if verification is None:
+        print("Evidence verification: NOT PERFORMED")
+
+    else:
+        print("\n=== ATOMIC EVIDENCE VERIFICATION ===")
+
+        for item in verification["judgments"]:
+            print(
+                f"{item.claim_id}: {item.judgment.label}"
+            )
+            print(
+                "  Explanation:",
+                item.judgment.explanation,
+            )
+
+        print("\nEvidence verification: PASS")
+
+        judge_input = verification["judge_input_tokens"]
+        judge_output = verification["judge_output_tokens"]
+
+        print("\n=== COMBINED TOKEN METRICS ===")
+        print("Decomposition tokens:", input_tokens + output_tokens)
+        print("Judge tokens:", judge_input + judge_output)
+        print(
+            "Total tokens:",
+            input_tokens + output_tokens
+            + judge_input + judge_output,
+        )
+
+        print("Parent-child semantic coverage: NOT VERIFIED")
 
 
 if __name__ == "__main__":

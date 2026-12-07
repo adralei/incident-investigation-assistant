@@ -144,6 +144,63 @@ class TestAtomicEvidenceVerification(unittest.TestCase):
                 self.sources,
             )
 
+    @patch(
+        "incident_assistant.evaluation."
+        "atomic_evidence_verification.judge_evidence_packets"
+    )
+        
+    def test_multiple_failures_reported(self, mock_judge):
+        atoms = [
+            self.make_atom("log-002"),
+            AtomicClaim(
+                atom_id="finding-001.a2",
+                parent_claim_id="finding-001",
+                claim="POST /checkout returned HTTP 500.",
+                source_ids=["log-003"],
+            ),
+        ]
+
+        first_result = self.make_result(
+            "insufficient_evidence"
+        )
+        first_result.source_ids = ["log-002"]
+
+        second_result = ReportClaimResult(
+            claim_id="finding-001.a2",
+            claim="POST /checkout returned HTTP 500.",
+            source_ids=["log-003"],
+            judgment=ClaimJudgment(
+                label="contradicted",
+                explanation="Wrong endpoint in evidence.",
+            ),
+            input_tokens=100,
+            output_tokens=20,
+        )
+
+        mock_judge.return_value = [
+            first_result,
+            second_result,
+        ]
+
+        with self.assertRaises(
+            AtomicEvidenceVerificationError
+        ) as context:
+            verify_atomic_evidence(
+                object(),
+                atoms,
+                self.sources,
+            )
+
+        message = str(context.exception)
+
+        self.assertIn("2/2 claims", message)
+        self.assertIn("finding-001.a1", message)
+        self.assertIn("finding-001.a2", message)
+        self.assertIn("insufficient_evidence", message)
+        self.assertIn("contradicted", message)
+        self.assertIn("log-002", message)
+        self.assertIn("log-003", message)
+
 
 if __name__ == "__main__":
     unittest.main()
