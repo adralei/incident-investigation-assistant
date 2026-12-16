@@ -1,4 +1,6 @@
 
+"""Self-healing atomic claims through controlled evidence repair."""
+
 from dataclasses import dataclass
 
 from openai import OpenAI
@@ -19,6 +21,12 @@ from incident_assistant.evaluation.controlled_source_repair import (
 )
 from incident_assistant.evaluation.run_atomic_decomposition import (
     run_decomposition,
+)
+from incident_assistant.evaluation.repair_diagnostics import (
+    describe_unresolved_repairs,
+)
+from incident_assistant.evaluation.controlled_source_repair import (
+    ControlledRepairError,
 )
 
 
@@ -101,6 +109,14 @@ def run_self_healing_atomic_pipeline(
         sources,
     )
 
+
+    if workflow.unresolved_atom_ids:
+        raise ControlledRepairError(
+            describe_unresolved_repairs(
+                atoms,
+                workflow,
+            )
+        )
     # 3. Yalnızca uygun önerileri kopyalara uygula.
     # Uygulanan düzeltmeleri nihai Judge ile doğrula.
     repair_result = execute_controlled_repair(
