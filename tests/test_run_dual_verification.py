@@ -4,6 +4,7 @@ import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import patch
+from pathlib import Path
 
 from incident_assistant.evaluation.run_dual_verification import (
     execute_dual_verification,
@@ -12,6 +13,7 @@ from incident_assistant.evaluation.run_dual_verification import (
 
 
 class TestRunDualVerification(unittest.TestCase):
+    """Dual verification komutunun çalıştırma, kayıt ve çıktı testleri."""
 
     @patch(
         "incident_assistant.evaluation."
@@ -170,6 +172,132 @@ class TestRunDualVerification(unittest.TestCase):
         self.assertIn("Semantic preservation: PRESERVED", text)
         self.assertIn("Overall status: DUAL VERIFIED", text)
         self.assertIn("Total tokens: 880", text)
+
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.print_dual_verification_result"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.save_dual_evaluation"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.execute_dual_verification"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.OpenAI"
+    )
+    def test_successful_result_saved(
+        self,
+        mock_openai,
+        mock_execute,
+        mock_save,
+        mock_print,
+    ):
+        from incident_assistant.evaluation.run_dual_verification import (
+            main,
+        )
+
+        expected_result = object()
+        saved_path = Path(
+            "evals/results/single_agent_dual_evaluation.json"
+        )
+
+        mock_execute.return_value = expected_result
+        mock_save.return_value = saved_path
+
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            main(["--architecture", "single_agent"])
+
+        mock_execute.assert_called_once_with(
+            mock_openai.return_value,
+            "single_agent",
+        )
+        mock_save.assert_called_once_with(expected_result)
+        mock_print.assert_called_once_with(expected_result)
+
+        self.assertIn(
+            "Evaluation saved:",
+            output.getvalue(),
+        )
+
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.save_dual_evaluation"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.execute_dual_verification"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.OpenAI"
+    )
+    def test_verification_failure_prevents_save(
+        self,
+        mock_openai,
+        mock_execute,
+        mock_save,
+    ):
+        from incident_assistant.evaluation.run_dual_verification import (
+            main,
+        )
+
+        mock_execute.side_effect = RuntimeError(
+            "Semantic preservation failed"
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "Semantic preservation failed",
+        ):
+            main(["--architecture", "single_agent"])
+
+        mock_save.assert_not_called()
+
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.print_dual_verification_result"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.save_dual_evaluation"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.execute_dual_verification"
+    )
+    @patch(
+        "incident_assistant.evaluation."
+        "run_dual_verification.OpenAI"
+    )
+    def test_save_failure_prevents_success_output(
+        self,
+        mock_openai,
+        mock_execute,
+        mock_save,
+        mock_print,
+    ):
+        from incident_assistant.evaluation.run_dual_verification import (
+            main,
+        )
+
+        mock_execute.return_value = object()
+        mock_save.side_effect = OSError(
+            "Unable to write evaluation"
+        )
+
+        with self.assertRaisesRegex(
+            OSError,
+            "Unable to write evaluation",
+        ):
+            main(["--architecture", "single_agent"])
+
+        mock_print.assert_not_called()
 
 
 if __name__ == "__main__":

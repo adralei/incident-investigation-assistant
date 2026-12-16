@@ -11,6 +11,10 @@ from incident_assistant.evaluation.dual_verified_pipeline import (
 )
 from incident_assistant.evaluation.evaluate_claims import MODEL
 
+from incident_assistant.evaluation.dual_evaluation_store import (
+    save_dual_evaluation,
+)
+
 
 ARCHITECTURES = ("single_agent", "multi_agent")
 
@@ -121,14 +125,23 @@ def main(argv=None):
 
     client = OpenAI()
 
+    # 1. Kaynak ve semantik doğrulamayı tamamla.
     result = execute_dual_verification(
         client,
         args.architecture,
     )
 
-    # Bu noktaya yalnızca her iki kontrol
-    # başarılıysa ulaşılmalı.
+    # 2. Başarılı sonucu JSON olarak kaydet.
+    # Snapshot validation veya kayıt işlemi hata verirse
+    # başarılı sonuç mesajı yazdırma.
+    saved_path = save_dual_evaluation(result)
+
+    # 3. Doğrulanmış sonucu terminalde göster.
     print_dual_verification_result(result)
+
+    print("\n=== PERSISTENT EVALUATION ===")
+    print("Evaluation saved:", saved_path)
+
 
 
 if __name__ == "__main__":
