@@ -1,0 +1,139 @@
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from incident_assistant.evaluation.atomic_claims import (
+    AtomicClaim,
+    validate_atomic_claims,
+)
+from incident_assistant.evaluation.claim_extractor import (
+    ExtractedClaim,
+)
+
+
+ClaimRole = Literal[
+    "factual_claim",
+    "epistemic_caveat",
+]
+
+
+class AtomicClaimRoleError(ValueError):
+    """Atomik iddia sınıflandırması geçersiz."""
+
+
+class AtomicClaimRole(BaseModel):
+    """Bir atomik iddianın doğrulama rolü."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    atom_id: str = Field(min_length=1)
+
+    parent_claim_id: str = Field(min_length=1)
+
+    role: ClaimRole
+
+    explanation: str = Field(min_length=1)
+
+
+class AtomicClaimRoleBatch(BaseModel):
+    """Bütün atomların sınıflandırma sonuçları."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    roles: list[AtomicClaimRole]
+
+
+def validate_atomic_claim_roles(
+    parents: list[ExtractedClaim],
+    atoms: list[AtomicClaim],
+    batch: AtomicClaimRoleBatch,
+) -> None:
+    """Sınıflandırmaların kapsamını ve ilişkilerini doğrular.
+
+    Bu fonksiyon bir iddianın gerçekten hangi role
+    ait olduğunu semantik olarak belirlemez.
+
+    Her atom için eksiksiz ve tutarlı bir
+    sınıflandırma bulunmasını zorunlu kılar.
+    """
+
+    validate_atomic_claims(parents, atoms)
+
+    atom_map = {
+        atom.atom_id: atom
+        for atom in atoms
+    }
+
+    role_ids = [
+        item.atom_id
+        for item in batch.roles
+    ]
+
+    if len(role_ids) != len(set(role_ids)):
+        raise AtomicClaimRoleError(
+            "Duplicate atomic claim role IDs"
+        )
+
+    expected_ids = set(atom_map)
+    actual_ids = set(role_ids)
+
+    if actual_ids != expected_ids:
+        missing = sorted(expected_ids - actual_ids)
+        unknown = sorted(actual_ids - expected_ids)
+
+        raise AtomicClaimRoleError(
+            "Atomic role coverage mismatch: "
+            f"missing={missing}, unknown={unknown}"
+        )
+
+    for item in batch.roles:
+        atom = atom_map[item.atom_id]
+
+        if item.parent_claim_id != atom.parent_claim_id:
+            raise AtomicClaimRoleError(
+                "Atomic role parent mismatch: "
+                f"{item.atom_id}"
+            )
+
+
+def partition_atomic_claims(
+    parents: list[ExtractedClaim],
+    atoms: list[AtomicClaim],
+    batch: AtomicClaimRoleBatch,
+) -> tuple[list[AtomicClaim], list[AtomicClaim]]:
+    """Atomları sınıflandırmalarına göre ayırır.
+
+    Henüz hiçbir iddiaya doğrulama onayı vermez.
+    Orijinal atomları değiştirmez.
+    """
+
+    validate_atomic_claim_roles(
+        parents,
+        atoms,
+        batch,
+    )
+
+    roles = {
+        item.atom_id: item.role
+        for item in batch.roles
+    }
+
+    factual = []
+    epistemic = []
+
+    for atom in atoms:
+        role = roles[atom.atom_id]
+
+        if role == "factual_claim":
+            factual.append(atom)
+        else:
+            epistemic.append(atom)
+
+    return factual, epistemic
