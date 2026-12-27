@@ -18,6 +18,10 @@ from incident_assistant.evaluation.role_aware_verification import (
     run_role_aware_verification,
 )
 
+from incident_assistant.evaluation.controlled_source_repair import (
+    ControlledRepairError,
+)
+
 
 MODULE = "incident_assistant.evaluation.role_aware_verification"
 
@@ -56,6 +60,13 @@ class TestRoleAwareVerification(unittest.TestCase):
             "dep-001": {"status": "failed"},
             "dep-002": {"status": "succeeded"},
         }
+
+    def prepare_workflow_mock(self, mock_workflow):
+        mock_workflow.return_value = SimpleNamespace(
+            unresolved_atom_ids=[],
+            initial_results=[],
+            repair_decisions=[],
+        )
 
     def make_roles(self, atoms, epistemic_ids):
         return AtomicClaimRoleBatch(
@@ -119,6 +130,7 @@ class TestRoleAwareVerification(unittest.TestCase):
     def test_mixed_roles_verified(
         self, mock_workflow, mock_repair, mock_epistemic
     ):
+        self.prepare_workflow_mock(mock_workflow)
         atoms = [self.factual, self.epistemic]
         roles = self.make_roles(
             atoms, {"finding-004.a2"}
@@ -174,6 +186,7 @@ class TestRoleAwareVerification(unittest.TestCase):
     def test_only_epistemic_skips_factual_pipeline(
         self, mock_workflow, mock_repair, mock_epistemic
     ):
+        self.prepare_workflow_mock(mock_workflow)
         atoms = [self.epistemic]
         roles = self.make_roles(
             atoms, {"finding-004.a2"}
@@ -202,6 +215,7 @@ class TestRoleAwareVerification(unittest.TestCase):
     def test_only_factual_skips_epistemic_api(
         self, mock_workflow, mock_repair, mock_epistemic
     ):
+        self.prepare_workflow_mock(mock_workflow)
         atoms = [self.factual]
         roles = self.make_roles(atoms, set())
 
@@ -228,6 +242,7 @@ class TestRoleAwareVerification(unittest.TestCase):
     def test_factual_failure_skips_epistemic(
         self, mock_workflow, mock_repair, mock_epistemic
     ):
+        self.prepare_workflow_mock(mock_workflow)
         atoms = [self.factual, self.epistemic]
         roles = self.make_roles(
             atoms, {"finding-004.a2"}
@@ -253,6 +268,7 @@ class TestRoleAwareVerification(unittest.TestCase):
     def test_epistemic_failure_propagates(
         self, mock_workflow, mock_repair, mock_epistemic
     ):
+        self.prepare_workflow_mock(mock_workflow)
         atoms = [self.factual, self.epistemic]
         roles = self.make_roles(
             atoms, {"finding-004.a2"}
@@ -279,6 +295,7 @@ class TestRoleAwareVerification(unittest.TestCase):
     def test_unsupported_factual_result_rejected(
         self, mock_workflow, mock_repair, mock_epistemic
     ):
+        self.prepare_workflow_mock(mock_workflow)
         atoms = [self.factual, self.epistemic]
         roles = self.make_roles(
             atoms, {"finding-004.a2"}
@@ -299,6 +316,55 @@ class TestRoleAwareVerification(unittest.TestCase):
             )
 
         mock_epistemic.assert_not_called()
+
+    @patch(f"{MODULE}.validate_epistemic_claims")
+    @patch(f"{MODULE}.execute_controlled_repair")
+    @patch(f"{MODULE}.run_atomic_repair_workflow")
+    def test_unresolved_repair_has_diagnostics(
+        self, mock_workflow, mock_repair, mock_epistemic
+    ):
+        """Reports unresolved atoms before attempting controlled repair."""
+        self.prepare_workflow_mock(mock_workflow)
+        atoms = [self.factual, self.epistemic]
+        roles = self.make_roles(
+            atoms, {"finding-004.a2"}
+        )
+
+        mock_workflow.return_value = SimpleNamespace(
+            unresolved_atom_ids=["finding-004.a1"],
+            initial_results=[
+                SimpleNamespace(
+                    claim_id="finding-004.a1",
+                    judgment=SimpleNamespace(
+                        label="insufficient_evidence",
+                        explanation="Source does not support claim.",
+                    ),
+                )
+            ],
+            repair_decisions=[],
+        )
+
+        with self.assertRaisesRegex(
+            ControlledRepairError,
+            "No candidates available",
+        ) as context:
+            run_role_aware_verification(
+                self.client,
+                [self.parent],
+                atoms,
+                roles,
+                self.sources,
+            )
+
+        message = str(context.exception)
+
+        self.assertIn("finding-004.a1", message)
+        self.assertIn("Deployment succeeded.", message)
+        self.assertIn("insufficient_evidence", message)
+
+        mock_repair.assert_not_called()
+        mock_epistemic.assert_not_called()
+
 
 
 if __name__ == "__main__":

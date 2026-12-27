@@ -27,6 +27,14 @@ from incident_assistant.evaluation.epistemic_claim_validator import (
     validate_epistemic_claims,
 )
 
+from incident_assistant.evaluation.controlled_source_repair import (
+    ControlledRepairError,
+)
+
+from incident_assistant.evaluation.repair_diagnostics import (
+    describe_unresolved_repairs,
+)
+
 
 @dataclass
 class RoleAwareVerificationResult:
@@ -98,6 +106,14 @@ def run_role_aware_verification(
             factual_atoms,
             sources,
         )
+
+        if factual_workflow.unresolved_atom_ids:
+            raise ControlledRepairError(
+                describe_unresolved_repairs(
+                    factual_atoms,
+                    factual_workflow,
+                )
+            )
 
         factual_repair = execute_controlled_repair(
             client,

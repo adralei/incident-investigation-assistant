@@ -1,4 +1,3 @@
-"""Role-aware dual doğrulama komutunu çalıştırır ve sonuçları kaydeder."""
 
 import argparse
 
