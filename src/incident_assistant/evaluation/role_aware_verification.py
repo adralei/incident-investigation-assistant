@@ -34,8 +34,27 @@ from incident_assistant.evaluation.controlled_source_repair import (
 from incident_assistant.evaluation.repair_diagnostics import (
     describe_unresolved_repairs,
 )
+class RoleAwareRepairFailure(ControlledRepairError):
+    """Çözülemeyen kaynak onarımının diagnostik bağlamı."""
 
+    def __init__(
+        self,
+        parents: list[ExtractedClaim],
+        atoms: list[AtomicClaim],
+        roles: AtomicClaimRoleBatch,
+        workflow: AtomicRepairWorkflowResult,
+    ):
+        self.parents = parents
+        self.atoms = atoms
+        self.roles = roles
+        self.workflow = workflow
 
+        super().__init__(
+            describe_unresolved_repairs(
+                atoms,
+                workflow,
+            )
+        )
 @dataclass
 class RoleAwareVerificationResult:
     """Her atomun uygun mekanizmayla doğrulandığı sonuç."""
@@ -107,12 +126,13 @@ def run_role_aware_verification(
             sources,
         )
 
+
         if factual_workflow.unresolved_atom_ids:
-            raise ControlledRepairError(
-                describe_unresolved_repairs(
-                    factual_atoms,
-                    factual_workflow,
-                )
+            raise RoleAwareRepairFailure(
+                parents=parents,
+                atoms=atoms,
+                roles=roles,
+                workflow=factual_workflow,
             )
 
         factual_repair = execute_controlled_repair(

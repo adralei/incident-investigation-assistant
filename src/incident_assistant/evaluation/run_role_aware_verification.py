@@ -1,4 +1,6 @@
 
+"""Role-aware doğrulamayı çalıştırır ve başarısızlık tanılarını kaydeder."""
+
 import argparse
 
 from openai import OpenAI
@@ -12,6 +14,13 @@ from incident_assistant.evaluation.role_aware_dual_pipeline import (
 )
 from incident_assistant.evaluation.role_aware_evaluation_store import (
     save_role_aware_evaluation,
+)
+
+from incident_assistant.evaluation.role_aware_verification import (
+    RoleAwareRepairFailure,
+)
+from incident_assistant.evaluation.role_aware_failure_diagnostics import (
+    save_role_aware_failure,
 )
 
 
@@ -162,10 +171,26 @@ def main(argv=None) -> None:
     client = OpenAI()
 
     # 1. Bütün doğrulama katmanlarını çalıştır.
-    result = execute_role_aware_verification(
-        client,
-        args.architecture,
-    )
+
+    try:
+        result = execute_role_aware_verification(
+            client,
+            args.architecture,
+        )
+
+    except RoleAwareRepairFailure as error:
+        diagnostic_path = save_role_aware_failure(
+            error,
+            args.architecture,
+        )
+
+        print(
+            "\nFailure diagnostic saved:",
+            diagnostic_path,
+            flush=True,
+        )
+
+        raise
 
     # 2. Snapshot kontrolünü ve kalıcı kaydı tamamla.
     # Hata olursa başarı mesajı basılmaz.
