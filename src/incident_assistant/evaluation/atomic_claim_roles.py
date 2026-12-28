@@ -15,6 +15,7 @@ from incident_assistant.evaluation.claim_extractor import (
 ClaimRole = Literal[
     "factual_claim",
     "epistemic_caveat",
+    "evidence_absence_claim",
 ]
 
 
@@ -103,15 +104,20 @@ def validate_atomic_claim_roles(
             )
 
 
-def partition_atomic_claims(
+
+def partition_atomic_claims_three_way(
     parents: list[ExtractedClaim],
     atoms: list[AtomicClaim],
     batch: AtomicClaimRoleBatch,
-) -> tuple[list[AtomicClaim], list[AtomicClaim]]:
-    """Atomları sınıflandırmalarına göre ayırır.
+) -> tuple[
+    list[AtomicClaim],
+    list[AtomicClaim],
+    list[AtomicClaim],
+]:
+    """Atomları üç doğrulama rolüne göre ayırır.
 
-    Henüz hiçbir iddiaya doğrulama onayı vermez.
-    Orijinal atomları değiştirmez.
+    Bu işlem herhangi bir doğrulama onayı vermez.
+    Atomların metinlerini veya kaynaklarını değiştirmez.
     """
 
     validate_atomic_claim_roles(
@@ -127,13 +133,53 @@ def partition_atomic_claims(
 
     factual = []
     epistemic = []
+    absence = []
 
     for atom in atoms:
         role = roles[atom.atom_id]
 
         if role == "factual_claim":
             factual.append(atom)
-        else:
+
+        elif role == "epistemic_caveat":
             epistemic.append(atom)
 
+        elif role == "evidence_absence_claim":
+            absence.append(atom)
+
+        else:
+            raise AtomicClaimRoleError(
+                f"Unsupported atomic claim role: {role}"
+            )
+
+    return factual, epistemic, absence
+
+
+def partition_atomic_claims(
+    parents: list[ExtractedClaim],
+    atoms: list[AtomicClaim],
+    batch: AtomicClaimRoleBatch,
+) -> tuple[list[AtomicClaim], list[AtomicClaim]]:
+    """Eski iki kollu pipeline ile uyumlu ayrıştırma.
+
+    Evidence absence atomlarının yanlışlıkla factual
+    veya epistemic yola yönlendirilmesini engeller.
+    """
+
+    factual, epistemic, absence = (
+        partition_atomic_claims_three_way(
+            parents,
+            atoms,
+            batch,
+        )
+    )
+
+    if absence:
+        raise AtomicClaimRoleError(
+            "Evidence absence claims require "
+            "three-way verification routing: "
+            f"{[atom.atom_id for atom in absence]}"
+        )
+
     return factual, epistemic
+

@@ -12,6 +12,7 @@ from incident_assistant.evaluation.atomic_claim_roles import (
     AtomicClaimRoleError,
     partition_atomic_claims,
     validate_atomic_claim_roles,
+    partition_atomic_claims_three_way,
 )
 
 
@@ -164,6 +165,123 @@ class TestAtomicClaimRoles(unittest.TestCase):
                 parent_claim_id="finding-004",
                 role="automatically_supported",
                 explanation="Invalid role.",
+            )
+
+    
+    def test_three_way_partition(self):
+        atoms = [
+            self.atoms[0],
+            self.atoms[1],
+            AtomicClaim(
+                atom_id="finding-004.a3",
+                parent_claim_id="finding-004",
+                claim="The provided records lack error details.",
+                source_ids=["dep-001"],
+            ),
+        ]
+
+        batch = AtomicClaimRoleBatch(
+            roles=[
+                self.make_role(
+                    "finding-004.a1",
+                    "factual_claim",
+                ),
+                self.make_role(
+                    "finding-004.a2",
+                    "epistemic_caveat",
+                ),
+                self.make_role(
+                    "finding-004.a3",
+                    "evidence_absence_claim",
+                ),
+            ]
+        )
+
+        factual, epistemic, absence = (
+            partition_atomic_claims_three_way(
+                [self.parent],
+                atoms,
+                batch,
+            )
+        )
+
+        self.assertEqual(len(factual), 1)
+        self.assertEqual(len(epistemic), 1)
+        self.assertEqual(len(absence), 1)
+
+        self.assertEqual(
+            absence[0].atom_id,
+            "finding-004.a3",
+        )
+
+    def test_legacy_partition_rejects_absence_role(self):
+        batch = self.make_batch()
+
+        batch.roles[1].role = "evidence_absence_claim"
+
+        with self.assertRaisesRegex(
+            AtomicClaimRoleError,
+            "three-way verification routing",
+        ):
+            partition_atomic_claims(
+                [self.parent],
+                self.atoms,
+                batch,
+            )
+
+    def test_three_way_partition_preserves_order(self):
+        atoms = [
+            self.atoms[1],
+            self.atoms[0],
+        ]
+
+        batch = AtomicClaimRoleBatch(
+            roles=[
+                self.make_role(
+                    "finding-004.a1",
+                    "evidence_absence_claim",
+                ),
+                self.make_role(
+                    "finding-004.a2",
+                    "evidence_absence_claim",
+                ),
+            ]
+        )
+
+        factual, epistemic, absence = (
+            partition_atomic_claims_three_way(
+                [self.parent],
+                atoms,
+                batch,
+            )
+        )
+
+        self.assertEqual(factual, [])
+        self.assertEqual(epistemic, [])
+
+        self.assertEqual(
+            [atom.atom_id for atom in absence],
+            ["finding-004.a2", "finding-004.a1"],
+        )
+
+    def test_missing_absence_role_rejected(self):
+        batch = AtomicClaimRoleBatch(
+            roles=[
+                self.make_role(
+                    "finding-004.a1",
+                    "factual_claim",
+                ),
+            ]
+        )
+
+        with self.assertRaisesRegex(
+            AtomicClaimRoleError,
+            "coverage mismatch",
+        ):
+            partition_atomic_claims_three_way(
+                [self.parent],
+                self.atoms,
+                batch,
             )
 
 

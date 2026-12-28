@@ -20,6 +20,10 @@ from incident_assistant.evaluation.llm_claim_role_classifier import (
     classify_atomic_claim_roles,
 )
 
+from incident_assistant.evaluation.llm_claim_role_classifier import (
+    ROLE_CLASSIFIER_INSTRUCTIONS,
+)
+
 
 class TestLLMClaimRoleClassifier(unittest.TestCase):
     """LLM ile atomik iddia rolleri sınıflandırma testleri."""
@@ -248,6 +252,41 @@ class TestLLMClaimRoleClassifier(unittest.TestCase):
                 [self.parent],
                 self.atoms,
             )
+
+
+    
+    def test_absence_role_supported_by_classifier_contract(self):
+        self.assertIn(
+            "evidence_absence_claim",
+            ROLE_CLASSIFIER_INSTRUCTIONS,
+        )
+
+        batch = AtomicClaimRoleBatch(
+            roles=[
+                self.make_role(
+                    "finding-004.a1",
+                    "factual_claim",
+                ),
+                self.make_role(
+                    "finding-004.a2",
+                    "evidence_absence_claim",
+                ),
+            ]
+        )
+
+        self.mock_response(batch)
+
+        result, _, _ = classify_atomic_claim_roles(
+            self.client,
+            [self.parent],
+            self.atoms,
+        )
+
+        self.assertEqual(
+            result.roles[1].role,
+            "evidence_absence_claim",
+        )
+
 
 
 if __name__ == "__main__":
